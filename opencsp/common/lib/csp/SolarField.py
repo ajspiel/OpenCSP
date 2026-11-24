@@ -133,8 +133,15 @@ class SolarField(RayTraceable, OpticOrientationAbstract):
         with open(heliostat_attributes_csv) as h_csv:
             h_reader = csv.reader(h_csv)
             h_headers = next(h_reader)
+            '''
+            # The following code was not generating the Facet Height Atribute when reading in the NSTTF data file.
             heliostat_attributes = {
-                row[0]: {h_headers[i]: float(attribute) for i, attribute in enumerate(row[1:-1], start=1)}
+                            row[0]: {h_headers[i]: float(attribute) for i, attribute in enumerate(row[1:-1], start=1)}
+                            for row in h_reader
+                        }
+            '''
+            heliostat_attributes = {
+                row[0]: {h_headers[i]: float(attribute) for i, attribute in enumerate(row[1:], start=1)}
                 for row in h_reader
             }
 

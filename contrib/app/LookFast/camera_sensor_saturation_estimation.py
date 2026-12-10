@@ -375,7 +375,7 @@ def plot_camera_results(
     - facets_per_heliostat: Number of facets per heliostat
     """
     # Create figure with two subplots (one for each metric)
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 10), sharex=True)
+    fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(12, 10), sharex=True)
 
     # Define a set of colors and markers for different configurations
     colors = plt.cm.tab20(np.linspace(0, 1, len(results)))
@@ -447,6 +447,30 @@ def plot_camera_results(
     )
     ax2.grid(True, which='both', linestyle='--', linewidth=0.5)
 
+    # Plot filter factors
+    for i, (config_key, data) in enumerate(results.items()):
+        # Use consistent color and marker for this configuration
+        color = colors[i % len(colors)]
+        marker = markers[i % len(markers)]
+
+        ax3.plot(
+            heliostat_multiples,
+            np.full_like(data['filter_factors'], 1.0)
+            - data['filter_factors'] * np.full_like(data['filter_factors'], 100),
+            color=color,
+            marker=marker,
+            linestyle='-',
+            markersize=5,
+            linewidth=2,
+        )
+
+    ax3.set_ylabel('Required Reflectivity (%)')
+    ax3.set_title(
+        f'Required Reflectivity Derived from Filter Factor vs Number of Heliostats with {facets_per_heliostat} facets\n'
+        f'{total_heliostat_area:.2f} m² total per heliostat'
+    )
+    ax3.grid(True, which='both', linestyle='--', linewidth=0.5)
+
     # Create a single legend for both plots
     fig.legend(lines, labels, loc='right', fancybox=True, shadow=True, ncol=1)
 
@@ -454,7 +478,7 @@ def plot_camera_results(
     plt.subplots_adjust(right=0.75)  # Make room for legend
     if show_plots:
         plt.show()
-    return fig, (ax1, ax2)
+    return fig, (ax1, ax2, ax3)
 
 
 def run_camera_analysis(
@@ -466,7 +490,6 @@ def run_camera_analysis(
     weather_attn_factor,
     pfd_ground,
     plot_photon_flux=False,
-    lens_center=(0, 0),
 ):
     """
     Run analysis for multiple camera configurations and return structured results.
@@ -564,7 +587,7 @@ def run_camera_analysis(
                 total_effective_aperture_areas=aperture_areas_array,
                 incident_intensity=pfd_ground * weather_attn_factor,
                 target_radius=config["Lens_diameter"] / 2,
-                target_center=lens_center,
+                target_center=config["Lens_center"],
                 grid_resolution=500,
                 create_plot=plot_photon_flux,
             )
@@ -572,8 +595,11 @@ def run_camera_analysis(
 
             I_photon_lens_full = photons_in_target_area["peak_in_target_area"]  # photons/(s*m^2) at lens
 
-            # I_photon = I_photon_lens_full * eta_lens * (1 / (10**12))  # photons/(s*m^2) at pixel * m^2/um^2 conversion
-            I_photon = I_photon_lens_full * (1 / (10**12))  # photons/(s*m^2) at pixel * m^2/um^2 conversion
+            I_photon_lens = I_photon_lens_full * (np.pi * (config["Lens_diameter"] / 2) ** 2)  # photons/s peak at lens
+
+            # I_photon_lens_um = I_photon_lens_full * (1 / (10**12))  # photons/(s*m^2) at pixel * m^2/um^2 conversion
+
+            I_photon = I_photon_lens * (config["pixel_area"] / (config["sensor_area"] * 1e6))
 
             photon_fluxes_pixel.append(I_photon)
 
@@ -704,6 +730,7 @@ if __name__ == "__main__":
             "QE": 0.56,  # electrons/photon
             "ISO_unity": 841,  # unity point where iso setting corresponds to a ratio of one electron per digital number
             "Lens_diameter": 0.052,  # meters for reflective ND 4.0 Optic Installed
+            "Lens_center": (0, 0),  # location of the camera lens center relative to the superimposed spot center
             "sensor_temperature": 45,  # degrees celcius
         },
         "Nikon D3200": {
@@ -715,6 +742,7 @@ if __name__ == "__main__":
             "QE": 0.43,  # electrons/photon
             "ISO_unity": 701.8,  # unity point where iso setting corresponds to a ratio of one electron per digital number
             "Lens_diameter": 0.052,  # meters for reflective ND 4.0 Optic Installed
+            "Lens_center": (0, 0),  # location of the camera lens center relative to the superimposed spot center
             "sensor_temperature": 45,  # degrees celcius
         },
         "Nikon D3400": {
@@ -726,19 +754,20 @@ if __name__ == "__main__":
             "QE": 0.46,  # electrons/photon
             "ISO_unity": 870.8,  # unity point where iso setting corresponds to a ratio of one electron per digital number
             "Lens_diameter": 0.052,  # meters for reflective ND 4.0 Optic Installed
+            "Lens_center": (0, 0),  # location of the camera lens center relative to the superimposed spot center
             "sensor_temperature": 45,  # degrees celcius
         },
     }
 
-    cameras_to_test = ["Nikon D3400"]
+    cameras_to_test = ["Nikon D3400", "Nikon D3300", "Nikon D3200"]
 
     simulation_cases = 50
 
     heliostat_multiples = np.linspace(1, simulation_cases, simulation_cases)
-    facets_per_heliostat = np.full(simulation_cases, 25)
+    facets_per_heliostat = np.full(simulation_cases, 1)
     facet_aperture_area = np.full(simulation_cases, 1.2192**2)  # m^2
     # receiver_area = np.full(simulation_cases, 1)  # m^2
-    heliostat_dist = np.linspace(100, 100, simulation_cases)  # m
+    heliostat_dist = np.linspace(100, 300, simulation_cases)  # m
 
     wavelength_scaling_array = 1
     weather_attn_factor = 1
@@ -752,16 +781,15 @@ if __name__ == "__main__":
         wavelength_range=(280, 4000),
     )  # photons * s^-1 * m^-2  (Photons per second per meter squared)
 
-    '''
     foo = analyze_heliostat_beams(
-            distances=heliostat_dist,
-            total_effective_aperture_areas=facets_per_heliostat * facet_aperture_area,
-            incident_intensity=pfd_ground,
-            target_radius=0.052 / 2,
-            target_center=(0, 0),
-            grid_resolution=500,
-        )
-    '''
+        distances=heliostat_dist,
+        total_effective_aperture_areas=facets_per_heliostat * facet_aperture_area,
+        incident_intensity=pfd_ground,
+        target_radius=0.052 / 2,
+        target_center=(0, 0),
+        grid_resolution=500,
+    )
+
     # Generate camera configurations with different settings
     camera_configs = []
     # For each camera model
@@ -770,11 +798,11 @@ if __name__ == "__main__":
             continue
         else:
             # Test different apertures
-            for aperture in [5.6]:
+            for aperture in [5.6, 8, 14]:
                 # Test different ISOs
-                for iso in [100, 200, 1000]:
+                for iso in [100, 400]:
                     # Test different shutter speeds
-                    for shutter_speed in [1 / 30]:
+                    for shutter_speed in [1 / 30, 1 / 300]:
                         config = base.copy()
                         config.update({"name": model, "aperture": aperture, "ISO": iso, "shutter_speed": shutter_speed})
                         camera_configs.append(config)
@@ -799,7 +827,8 @@ if __name__ == "__main__":
         'weather_attenuation_factor': weather_attn_factor,
     }
 
-    csv_filepath = ft.join(results_output_directory, f"Camera_Analysis_Results_{run_time_str}.csv")
+    # csv_filepath = ft.join(results_output_directory, f"Camera_Analysis_Results_{run_time_str}.csv")
+    csv_filepath = ft.join(results_output_directory, f"Camera_Analysis_Results_test.csv")
     df_results = export_results_to_csv(results, csv_filepath, metadata=metadata)
 
     # Generate plots

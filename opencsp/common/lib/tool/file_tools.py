@@ -120,6 +120,9 @@ def file_exists(input_dir_body_ext: str, error_if_exists_as_dir=True, follow_sym
     """
     if follow_symlinks:
         input_dir_body_ext = resolve_symlink(input_dir_body_ext)
+    # Check to see if the file is None type
+    if input_dir_body_ext is None:
+        return False
     # Check to see if the file exists as a directory.
     if os.path.isdir(input_dir_body_ext):
         if error_if_exists_as_dir == True:

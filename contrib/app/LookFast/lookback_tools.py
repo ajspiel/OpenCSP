@@ -306,104 +306,140 @@ def serialize_nested_dict(data):
 
 def custom_serializer(obj):
     """
-    Custom serializer to handle numpy arrays, datetime objects, floats, integers, and strings.
-    Converts unsupported types into JSON-compatible formats.
+    Serialize values for configparser/INI: always returns a string.
+    Containers are JSON-encoded strings.
     """
-    try:
-        # Handle numpy arrays
-        if isinstance(obj, np.ndarray):
-            return obj.tolist()  # Convert numpy array to list
+    # None
+    if obj is None:
+        return "None"
 
-        # Handle datetime objects
-        elif isinstance(obj, datetime):
-            return obj.isoformat()  # Convert datetime to ISO 8601 string
+    # bool BEFORE int/float (because bool is a subclass of int)
+    elif isinstance(obj, bool):
+        return "True" if obj else "False"
 
-        # Handle floats
-        elif isinstance(obj, float):
-            return float(obj)  # Ensure it's a float (JSON-compatible)
+    # numpy arrays
+    elif isinstance(obj, np.ndarray):
+        return json.dumps(obj.tolist())
 
-        # Handle integers
-        elif isinstance(obj, int):
-            return int(obj)  # Ensure it's an integer (JSON-compatible)
+    # datetime
+    elif isinstance(obj, datetime):
+        return obj.isoformat()
 
-        # Handle strings
-        elif isinstance(obj, str):
-            if ft.file_exists(obj, error_if_exists_as_dir=False) or ft.directory_exists(
-                obj, error_if_exists_as_file=False
-            ):
-                return ft.norm_path(obj)  # Check if it is like a file first
-            else:
-                return str(obj)  # Ensure it's a string (JSON-compatible)
+    # list/tuple
+    elif isinstance(obj, (list, tuple)):
+        return json.dumps(obj)
 
-        # Handle sets (convert to list for JSON compatibility)
-        elif isinstance(obj, set):
-            return list(obj)  # Convert set to list
+    # set
+    elif isinstance(obj, set):
+        return json.dumps(sorted(obj))
 
-        # Handles booleans
-        elif isinstance(obj, bool):
-            return str(obj)  # Convert bool to string
+    # Rotation
+    elif isinstance(obj, Rotation):
+        payload = {"__rotation__": True, "quat": obj.as_quat().tolist()}
+        return json.dumps(payload)
 
-        # Handle Rotation objects
-        elif isinstance(obj, Rotation):
-            return {"__rotation__": True, "quat": obj.as_quat().tolist()}  # Serialize as quaternion
+    # numbers
+    elif isinstance(obj, (int, float)):
+        return str(obj)
 
-        # Unsupported type
-        else:
-            # logger.error("Unsupported type encountered: %r", type(obj), exc_info=True)
-            raise TypeError(f"Type {type(obj)} not serializable")
+    # strings (paths)
+    elif isinstance(obj, str):
+        if ft.file_exists(obj, error_if_exists_as_dir=False) or ft.directory_exists(obj, error_if_exists_as_file=False):
+            return ft.norm_path(obj)
+        return obj
 
-    except Exception:
-        # logger.error("Error during serialization", exc_info=True)
-        raise
+    else:
+        raise TypeError(f"Type {type(obj)} not serializable")
 
 
 def custom_deserializer(obj):
     """
     Custom deserializer to handle strings, datetime strings, numpy arrays, floats, integers, and sets.
-    Converts JSON-compatible formats back into their original types.
+    Converts JSON-compatible formats back into python types.
+
+    Assumes values coming from configparser are strings.
+    - "None" -> None
+    - "True"/"False" -> bool
+    - JSON strings -> list/dict/etc (and Rotation dicts -> Rotation)
+    - ISO-8601 -> datetime
+    - numeric strings -> int/float
+    Otherwise leaves as string.
     """
-    rotation = False
     for key, value in obj.items():
-        if rotation:
-            if key == 'quat' and isinstance(value, list):
-                rot_temp = Rotation.from_quat(value)  # Deserialize from quaternion
-                return rot_temp
 
-        # Handle Rotation objects
-        if isinstance(obj, dict) and "__rotation__" in key and value is True:
-            rotation = True
+        # configparser typically gives strings, but keep this safe:
+        if value is None:
+            obj[key] = None
+            continue
 
-        # Handle numpy arrays (lists of numbers)
-        elif isinstance(value, list) and all(isinstance(i, (int, float)) for i in value):
+        # If something upstream already parsed non-strings, leave your old behavior mostly intact
+        if isinstance(value, (list, dict)):
+            # Rotation dict that might already be parsed
+            if isinstance(value, dict) and value.get("__rotation__") is True and "quat" in value:
+                obj[key] = Rotation.from_quat(value["quat"])
+            else:
+                obj[key] = value
+            continue
+
+        if not isinstance(value, str):
+            obj[key] = value
+            continue
+
+        s = value.strip()
+
+        # None
+        if s == "None":
+            obj[key] = None
+            continue
+
+        # bools (serializer writes True/False)
+        if s == "True":
+            obj[key] = True
+            continue
+        if s == "False":
+            obj[key] = False
+            continue
+
+        # JSON containers (serializer writes json.dumps for list/tuple/set/ndarray/Rotation)
+        if (s.startswith("{") and s.endswith("}")) or (s.startswith("[") and s.endswith("]")):
             try:
-                obj[key] = np.array(value)  # Convert list back to numpy array
-            except ValueError:
-                # If conversion fails, leave as list
+                parsed = json.loads(s)
+
+                # Rotation payload
+                if isinstance(parsed, dict) and parsed.get("__rotation__") is True and "quat" in parsed:
+                    obj[key] = Rotation.from_quat(parsed["quat"])
+                else:
+                    # Note: ndarray, list/tuple, set were all serialized as JSON arrays.
+                    # We cannot reliably distinguish "was ndarray" vs "was list" here without extra metadata.
+                    obj[key] = parsed
+                continue
+            except Exception:
+                # Not actually JSON; fall through
                 pass
 
-        # Handle sets (convert lists back to sets)
-        elif isinstance(value, list) and all(isinstance(i, (int, float, str)) for i in value):
-            obj[key] = set(value)  # Convert list back to set
+        # datetime (serializer wrote isoformat)
+        try:
+            obj[key] = datetime.fromisoformat(s)
+            continue
+        except ValueError:
+            pass
 
-        # Handle datetime strings
-        elif isinstance(value, str):
-            try:
-                obj[key] = datetime.fromisoformat(value)  # Convert ISO 8601 string back to datetime
-            except ValueError:
-                # If conversion fails, leave as string
-                obj[key] = str(value)
+        # numbers (serializer used str() for int/float)
+        # Try int first, then float
+        try:
+            obj[key] = int(s)
+            continue
+        except ValueError:
+            pass
 
-        # Handle floats explicitly
-        elif isinstance(value, float):
-            obj[key] = float(value)  # Ensure it's a float (redundant but explicit)
+        try:
+            obj[key] = float(s)
+            continue
+        except ValueError:
+            pass
 
-        # Handle integers explicitly
-        elif isinstance(value, int) and value is not bool:
-            obj[key] = int(value)  # Ensure it's an integer (redundant but explicit)
-
-        # Handles booleans explicitly
-        elif isinstance(value, bool):
-            obj[key] = bool(value)  # Ensure it's a boolean (redundant but explicit)
+        # default: keep string
+        obj[key] = value
 
     return obj
 

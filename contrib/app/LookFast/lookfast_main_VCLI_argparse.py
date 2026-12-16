@@ -425,10 +425,13 @@ def main(args):
         )
 
     if args.reference_image_path is None:
+        pass  # add this back in when the reference image processing is actually useful
+        '''
         args.reference_image_path = lbt.select_file(
             window_title="Select Reference Image to assist in mirror definition assignment without complete data coverage",
             file_types="*.jpg *.png;*.gif *.bmp *.tiff",
         )
+        '''
 
     data_output_folders = [
         r'0_checkpoints',
@@ -535,26 +538,26 @@ def main(args):
         "preprocessing" in checkpoint_main_data["Completed_Steps"]
         or ft.file_exists(args.reference_image_path) is False
         or args.reference_image_path is None
-        or ft.file_exists(args.reference_regions_json_path)
     ):
         logger.info("Skipped Reference Image User Interactive Preprocessing : %s", str(time.time() - start_time))
+        '''
         if ft.file_exists(input_dir_body_ext=ft.join(primary_folder, "reference_images", "region_data.json")):
-            pre_region_details = lf_pre.load_multiple_regions_from_files(
-                regions_json_file=ft.join(primary_folder, "reference_images", "region_data.json")
-            )
+                    pre_region_details = lf_pre.load_multiple_regions_from_files(
+                        regions_json_file=ft.join(primary_folder, "reference_images", "region_data.json")
+                    )
         elif ft.file_exists(input_dir_body_ext=args.reference_regions_json_path):
-            pre_region_details = lf_pre.load_multiple_regions_from_files(args.reference_regions_json_path)
-            if ft.file_exists(ft.join(primary_folder, "reference_images", "reference_reginos_json_copy.json")):
-                pass
-            else:
-                ft.copy_file(
-                    input_dir_body_ext=args.reference_regions_json_path,
-                    output_dir=ft.join(primary_folder, "reference_images"),
-                    output_body_ext="reference_reginos_json_copy.json",
-                )
-            args.reference_regions_json_path = ft.join(
-                primary_folder, "reference_images", "reference_reginos_json_copy.json"
-            )
+                    pre_region_details = lf_pre.load_multiple_regions_from_files(args.reference_regions_json_path)
+                    if ft.file_exists(ft.join(primary_folder, "reference_images", "reference_reginos_json_copy.json")):
+                        pass
+                    else:
+                        ft.copy_file(
+                            input_dir_body_ext=args.reference_regions_json_path,
+                            output_dir=ft.join(primary_folder, "reference_images"),
+                            output_body_ext="reference_reginos_json_copy.json",
+                        )
+                    args.reference_regions_json_path = ft.join(
+                        primary_folder, "reference_images", "reference_reginos_json_copy.json"
+                    )
         else:
 
             if ft.file_exists(args.reference_image_path):
@@ -597,8 +600,9 @@ def main(args):
                 checkpoint_data=checkpoint_main_data,
             )
             logger.info("Time to Complete User Interactive Preprocessing: %s", str(time.time() - start_time))
+        '''
 
-    elif "extracted_video_frames" in checkpoint_main_data["Completed_Steps"] or args.extract_video_frames is False:
+    if "extracted_video_frames" in checkpoint_main_data["Completed_Steps"] or args.extract_video_frames is False:
         logger.info("Skipped Video Frame Extraction : %s", str(time.time() - start_time))
         if ft.file_exists(input_dir_body_ext=ft.join(primary_folder, "interactive_scrubber_selections.json")):
             scrubber_details = lbt.read_json(ft.join(primary_folder, "interactive_scrubber_selections.json"))
@@ -1561,10 +1565,10 @@ def validate_args(args):
         if not (isinstance(t, (list, tuple)) and len(t) == 3):
             raise SystemExit(f"{name} must be a 3-tuple like (deg,min,sec).")
 
-    for name in "ideal_time_spot_cross_camera":
-        t = getattr(args, name)
+    if args.ideal_time_spot_cross_camera is not None:
+        t = getattr(args, "ideal_time_spot_cross_camera")
         if not (isinstance(t, tuple) and len(t) == 6):
-            raise SystemExit(f"{name} must be a tuple like (yyyy, mm, dd, hh, mm, ss).")
+            raise SystemExit("ideal_time_spot_cross_camera must be a tuple like (yyyy, mm, dd, hh, mm, ss).")
 
     missing = [k for k in required if getattr(args, k, None) in (None, "")]
     if missing:

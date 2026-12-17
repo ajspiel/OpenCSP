@@ -1,0 +1,25 @@
+{
+    "Completed_Steps": [
+        "extracted_video_frames",
+        "coverage_maps",
+        "accelerated_video",
+        "time_history",
+        "pixel_transitions",
+        "pixel_transition_plots",
+        "celestial_vectors_data",
+        "celestial_vectors_plots",
+        "lookfast_camera_adjust",
+        "OpenCSP_backend_plotting",
+        "pointing_estimate",
+        "coverage_maps"
+    ],
+    "coverage_maps_levels": [0.5, 0.4],
+    "time_history_levels": [0.5, 0.4],
+    "pixel_transition_levels": ["50"],
+    "pixel_transition_plot_levels": ["50"],
+    "celestial_vectors_data_levels": ["50"],
+    "celestial_vectors_plots_levels": ["50"],
+    "lookfast_camera_adjust_levels": ["50"],
+    "opencsp_backend_plots_levels": ["50"],
+    "pointing_estimate_levels": ["50"]
+}
